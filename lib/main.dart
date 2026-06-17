@@ -30,6 +30,7 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
   final random = Random();
 
   final List<GameCar> garage = [];
+  final List<GameCar> listedCars = [];
   final List<PartItem> depot = [];
   final List<MarketListing> listings = [];
   final List<GameCar> abandonedCars = [];
@@ -57,7 +58,7 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
     );
   }
 
-  void message(String text) {
+  void msg(String text) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
 
@@ -77,14 +78,25 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
     );
 
     await prefs.setString(
+      'listedCars',
+      jsonEncode(listedCars.map((e) => e.toJson()).toList()),
+    );
+
+    await prefs.setString(
       'depot',
       jsonEncode(depot.map((e) => e.toJson()).toList()),
     );
 
-    if (scrapProject == null) {
-      await prefs.remove('scrapProject');
+    if (selectedCar != null) {
+      await prefs.setString('selectedCar', jsonEncode(selectedCar!.toJson()));
     } else {
+      await prefs.remove('selectedCar');
+    }
+
+    if (scrapProject != null) {
       await prefs.setString('scrapProject', jsonEncode(scrapProject!.toJson()));
+    } else {
+      await prefs.remove('scrapProject');
     }
   }
 
@@ -107,6 +119,15 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
       }
     }
 
+    listedCars.clear();
+    final listedText = prefs.getString('listedCars');
+    if (listedText != null) {
+      final list = jsonDecode(listedText) as List;
+      for (final item in list) {
+        listedCars.add(GameCar.fromJson(item, findTemplate));
+      }
+    }
+
     depot.clear();
     final depotText = prefs.getString('depot');
     if (depotText != null) {
@@ -116,9 +137,14 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
       }
     }
 
-    final projectText = prefs.getString('scrapProject');
-    if (projectText != null) {
-      scrapProject = GameCar.fromJson(jsonDecode(projectText), findTemplate);
+    final selectedText = prefs.getString('selectedCar');
+    if (selectedText != null) {
+      selectedCar = GameCar.fromJson(jsonDecode(selectedText), findTemplate);
+    }
+
+    final scrapText = prefs.getString('scrapProject');
+    if (scrapText != null) {
+      scrapProject = GameCar.fromJson(jsonDecode(scrapText), findTemplate);
     }
 
     setState(() {});
@@ -134,13 +160,13 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
 
     final shuffled = [...carDatabase]..shuffle();
 
-    for (final car in shuffled.take(10)) {
+    for (final car in shuffled.take(12)) {
       final seller = sellerTypes[random.nextInt(sellerTypes.length)];
       final mood = 0.88 + random.nextDouble() * 0.30;
       final price = (car.basePrice * economyRate * mood).toInt();
 
-      int difficulty = 75;
-      if (seller == 'Acil Satıcı') difficulty = 55;
+      int difficulty = 70;
+      if (seller == 'Acil Satıcı') difficulty = 50;
       if (seller == 'Tok Satıcı') difficulty = 95;
       if (seller == 'Galerici') difficulty = 85;
 
@@ -160,25 +186,25 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
 
     final shuffled = [...carDatabase]..shuffle();
 
-    for (final template in shuffled.take(6)) {
-      final price = (template.basePrice * (0.10 + random.nextDouble() * 0.20))
+    for (final template in shuffled.take(8)) {
+      final price = (template.basePrice * (0.10 + random.nextDouble() * 0.22))
           .toInt();
 
-      final car = GameCar(
-        template: template,
-        buyPrice: price,
-        value: price,
-        km: 280000 + random.nextInt(320000),
-        fakeRisk: random.nextInt(20),
-        motor: 10 + random.nextInt(35),
-        gearbox: 15 + random.nextInt(40),
-        body: 5 + random.nextInt(45),
-        interior: 10 + random.nextInt(45),
-        paint: 5 + random.nextInt(40),
-        abandoned: true,
+      abandonedCars.add(
+        GameCar(
+          template: template,
+          buyPrice: price,
+          value: price,
+          km: 250000 + random.nextInt(380000),
+          fakeRisk: random.nextInt(25),
+          motor: 5 + random.nextInt(35),
+          gearbox: 10 + random.nextInt(40),
+          body: 5 + random.nextInt(45),
+          interior: 10 + random.nextInt(45),
+          paint: 5 + random.nextInt(40),
+          abandoned: true,
+        ),
       );
-
-      abandonedCars.add(car);
     }
   }
 
@@ -186,27 +212,27 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
     final offer = (listing.askingPrice * ratio).toInt();
 
     if (balance < offer) {
-      message('Paran yetmiyor.');
+      msg('Paran yetmiyor.');
       return;
     }
 
-    int chance = 0;
-
-    if (ratio >= 1.0) chance = 90;
-    if (ratio >= 0.9 && ratio < 1.0) chance = 70;
-    if (ratio >= 0.8 && ratio < 0.9) chance = 45;
-    if (ratio < 0.8) chance = 20;
+    int chance = 20;
+    if (ratio >= 1.0) {
+      chance = 92;
+    } else if (ratio >= 0.9) {
+      chance = 72;
+    } else if (ratio >= 0.8) {
+      chance = 48;
+    }
 
     chance += reputation;
     chance -= (listing.acceptDifficulty - 70);
 
-    final accepted = random.nextInt(100) < chance;
-
-    if (!accepted) {
+    if (random.nextInt(100) >= chance) {
       reputation = max(0, reputation - 1);
       setState(() {});
       await saveGame();
-      message('Satıcı teklifi reddetti: ${money(offer)}');
+      msg('Satıcı reddetti: ${money(offer)}');
       return;
     }
 
@@ -216,38 +242,40 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
       template: listing.car,
       buyPrice: offer,
       value: (listing.car.basePrice * economyRate).toInt(),
-      km: 80000 + random.nextInt(260000),
+      km: 70000 + random.nextInt(260000),
       motor: 50 + random.nextInt(45),
       gearbox: 50 + random.nextInt(45),
-      body: 45 + random.nextInt(50),
+      body: 40 + random.nextInt(55),
       interior: 40 + random.nextInt(55),
       paint: 35 + random.nextInt(60),
     );
 
     garage.add(car);
     listings.remove(listing);
+    selectedCar = car;
     xp += 15;
     reputation += 1;
 
     setState(() {});
     await saveGame();
-    message('Teklif kabul edildi. Araç garaja geldi.');
+    msg('Teklif kabul edildi. Araç garaja geldi.');
   }
 
   Future<void> buyAbandoned(GameCar car) async {
     if (balance < car.buyPrice) {
-      message('Paran yetmiyor.');
+      msg('Paran yetmiyor.');
       return;
     }
 
     balance -= car.buyPrice;
-    garage.add(car);
     abandonedCars.remove(car);
+    garage.add(car);
+    selectedCar = car;
     xp += 20;
 
     setState(() {});
     await saveGame();
-    message('Terk edilmiş araç alındı. Tamirhaneye götür.');
+    msg('Terk edilmiş araç garaja alındı.');
   }
 
   int partPrice(CarTemplate car, String partName, String quality) {
@@ -258,8 +286,8 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
     if (partName == 'Boya') rate = 0.06;
     if (partName == 'Jant') rate = 0.05;
 
-    if (quality == 'Orijinal') rate *= 1.4;
-    if (quality == 'Çıkma') rate *= 0.8;
+    if (quality == 'Orijinal') rate *= 1.45;
+    if (quality == 'Çıkma') rate *= 0.82;
     if (quality == 'Çakma') rate *= 0.42;
 
     return (car.basePrice * rate).toInt();
@@ -269,7 +297,7 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
     final price = partPrice(car, part, quality);
 
     if (balance < price) {
-      message('Paran yetmiyor.');
+      msg('Paran yetmiyor.');
       return;
     }
 
@@ -280,7 +308,7 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
 
     setState(() {});
     await saveGame();
-    message('$part satın alındı: $quality');
+    msg('$part depoya alındı: $quality');
   }
 
   Future<void> installPartFromDepot(GameCar car, PartItem item) async {
@@ -292,7 +320,6 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
 
     if (item.quality == 'Orijinal') {
       qualityPoint = 25;
-      risk = 0;
     } else if (item.quality == 'Çıkma') {
       qualityPoint = 15;
       risk = 4;
@@ -322,7 +349,7 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
 
     setState(() {});
     await saveGame();
-    message('${item.name} takıldı.');
+    msg('${item.name} takıldı.');
   }
 
   Future<void> repairCar(GameCar car, String type) async {
@@ -334,7 +361,7 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
     if (type == 'İç Temizlik') cost = 15000;
 
     if (balance < cost) {
-      message('Paran yetmiyor.');
+      msg('Paran yetmiyor.');
       return;
     }
 
@@ -350,14 +377,14 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
 
     setState(() {});
     await saveGame();
-    message('$type yapıldı.');
+    msg('$type yapıldı.');
   }
 
   Future<void> reduceKm(GameCar car) async {
     const cost = 35000;
 
     if (balance < cost) {
-      message('Paran yetmiyor.');
+      msg('Paran yetmiyor.');
       return;
     }
 
@@ -369,57 +396,44 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
 
     setState(() {});
     await saveGame();
-    message('KM düşürüldü. Risk arttı.');
+    msg('KM düşürüldü. Risk arttı.');
   }
 
-  Future<void> sellWithOffers(GameCar car) async {
-    final offers = createOffers(car);
+  Future<void> listCar(GameCar car) async {
+    garage.remove(car);
+    listedCars.add(car);
+    if (selectedCar == car) selectedCar = null;
 
-    await showModalBottomSheet(
-      context: context,
-      backgroundColor: const Color(0xff15121f),
-      builder: (_) {
-        return ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            Text(
-              '${car.template.brand} ${car.template.model} için teklifler',
-              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 12),
-            ...offers.map((offer) {
-              return Card(
-                child: ListTile(
-                  title: Text('${offer.name} (${offer.type})'),
-                  subtitle: Text('Teklif: ${money(offer.amount)}'),
-                  trailing: ElevatedButton(
-                    onPressed: () async {
-                      Navigator.pop(context);
-                      balance += offer.amount;
-                      garage.remove(car);
+    setState(() {});
+    await saveGame();
+    msg('Araç satışa çıkarıldı.');
+  }
 
-                      final caught = random.nextInt(100) < car.fakeRisk;
-                      if (caught) {
-                        reputation = max(0, reputation - 5);
-                        message('Ekspertizde risk yakalandı. İtibar düştü.');
-                      } else {
-                        reputation += 2;
-                        xp += 25;
-                        message('Araç satıldı: ${money(offer.amount)}');
-                      }
+  Future<void> unlistCar(GameCar car) async {
+    listedCars.remove(car);
+    garage.add(car);
 
-                      setState(() {});
-                      await saveGame();
-                    },
-                    child: const Text('Sat'),
-                  ),
-                ),
-              );
-            }),
-          ],
-        );
-      },
-    );
+    setState(() {});
+    await saveGame();
+    msg('Araç ilandan kaldırıldı.');
+  }
+
+  Future<void> acceptSale(GameCar car, int amount) async {
+    listedCars.remove(car);
+    balance += amount;
+
+    final caught = random.nextInt(100) < car.fakeRisk;
+    if (caught) {
+      reputation = max(0, reputation - 5);
+      msg('Ekspertizde risk yakalandı. İtibar düştü.');
+    } else {
+      reputation += 2;
+      xp += 25;
+      msg('Araç satıldı: ${money(amount)}');
+    }
+
+    setState(() {});
+    await saveGame();
   }
 
   List<CustomerOffer> createOffers(GameCar car) {
@@ -429,7 +443,7 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
       final name = customerNames[random.nextInt(customerNames.length)];
       final type = customerTypes[random.nextInt(customerTypes.length)];
 
-      double rate = 0.82 + random.nextDouble() * 0.28;
+      double rate = 0.82 + random.nextDouble() * 0.30;
 
       if (type == 'Galerici') rate -= 0.10;
       if (type == 'Koleksiyoncu' && car.template.rarity != 'Yaygın')
@@ -437,9 +451,13 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
       if (type == 'Aile' && car.score > 75) rate += 0.08;
       if (type == 'Öğrenci') rate -= 0.12;
 
-      final amount = (car.value * rate).toInt();
-
-      list.add(CustomerOffer(name: name, type: type, amount: amount));
+      list.add(
+        CustomerOffer(
+          name: name,
+          type: type,
+          amount: (car.value * rate).toInt(),
+        ),
+      );
     }
 
     list.sort((a, b) => b.amount.compareTo(a.amount));
@@ -450,12 +468,12 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
     final price = (template.basePrice * 0.16).toInt();
 
     if (scrapProject != null) {
-      message('Zaten toplanan bir hurda aracın var.');
+      msg('Zaten toplanan bir hurda aracın var.');
       return;
     }
 
     if (balance < price) {
-      message('Paran yetmiyor.');
+      msg('Paran yetmiyor.');
       return;
     }
 
@@ -474,19 +492,16 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
     );
 
     scrapCart.clear();
-
     setState(() {});
     await saveGame();
-    message('Hurda iskelet alındı.');
+    msg('Hurda iskelet alındı.');
   }
 
   int scrapCartTotal() {
     int total = 0;
-
     scrapCart.forEach((part, quality) {
       total += partPrice(scrapProject!.template, part, quality);
     });
-
     return total;
   }
 
@@ -497,15 +512,16 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
 
   Future<void> confirmScrapCart() async {
     if (scrapProject == null) return;
+
     if (scrapCart.isEmpty) {
-      message('Sepet boş.');
+      msg('Sepet boş.');
       return;
     }
 
     final total = scrapCartTotal();
 
     if (balance < total) {
-      message('Paran yetmiyor. Sepet: ${money(total)}');
+      msg('Paran yetmiyor. Sepet: ${money(total)}');
       return;
     }
 
@@ -513,17 +529,11 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
 
     scrapCart.forEach((part, quality) {
       final price = partPrice(scrapProject!.template, part, quality);
-
       scrapProject!.parts[part] = quality;
       scrapProject!.value += (price * 1.5).toInt();
 
-      if (quality == 'Orijinal') {
-        scrapProject!.fakeRisk += 0;
-      } else if (quality == 'Çıkma') {
-        scrapProject!.fakeRisk += 4;
-      } else {
-        scrapProject!.fakeRisk += 12;
-      }
+      if (quality == 'Çıkma') scrapProject!.fakeRisk += 4;
+      if (quality == 'Çakma') scrapProject!.fakeRisk += 12;
 
       if (part == 'Motor')
         scrapProject!.motor = min(100, scrapProject!.motor + 25);
@@ -545,10 +555,9 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
     });
 
     scrapCart.clear();
-
     setState(() {});
     await saveGame();
-    message('Sepet onaylandı. Parçalar takıldı.');
+    msg('Sepet onaylandı. Parçalar takıldı.');
   }
 
   Future<void> finishScrapProject() async {
@@ -559,19 +568,20 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
         .toList();
 
     if (missing.isNotEmpty) {
-      message('Eksik parçalar var: ${missing.join(", ")}');
+      msg('Eksik parçalar var: ${missing.join(", ")}');
       return;
     }
 
     scrapProject!.isScrapProject = false;
     garage.add(scrapProject!);
+    selectedCar = scrapProject;
     scrapProject = null;
     scrapCart.clear();
     xp += 40;
 
     setState(() {});
     await saveGame();
-    message('Toplanan araç garaja alındı.');
+    msg('Toplanan araç garaja alındı.');
   }
 
   Future<void> nextDay() async {
@@ -593,11 +603,14 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
       car.value = (car.value * (0.96 + random.nextDouble() * 0.12)).toInt();
     }
 
-    generateWorld();
+    for (final car in listedCars) {
+      car.value = (car.value * (0.96 + random.nextDouble() * 0.12)).toInt();
+    }
 
+    generateWorld();
     setState(() {});
     await saveGame();
-    message('Yeni gün başladı: $marketMood');
+    msg('Yeni gün başladı: $marketMood');
   }
 
   Future<void> resetGame() async {
@@ -608,26 +621,27 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
     xp = 0;
     reputation = 10;
     day = 1;
+    page = 0;
     economyRate = 1.0;
     marketMood = 'Normal Piyasa';
 
     garage.clear();
+    listedCars.clear();
     depot.clear();
     scrapProject = null;
     selectedCar = null;
     scrapCart.clear();
 
     generateWorld();
-
     setState(() {});
-    message('Oyun sıfırlandı.');
+    msg('Oyun sıfırlandı.');
   }
 
   Widget bg({required Widget child}) {
     return Container(
       decoration: const BoxDecoration(
         gradient: LinearGradient(
-          colors: [Color(0xff10051f), Color(0xff24103d), Color(0xff4c1d95)],
+          colors: [Color(0xff09001c), Color(0xff20103a), Color(0xff5b21b6)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
@@ -638,18 +652,22 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
 
   Widget panel(Widget child) {
     return Card(
-      color: Colors.black.withValues(alpha: 0.32),
+      color: Colors.black.withValues(alpha: 0.35),
       margin: const EdgeInsets.all(10),
       child: Padding(padding: const EdgeInsets.all(14), child: child),
     );
   }
 
   TextStyle get titleStyle {
-    return const TextStyle(fontSize: 22, fontWeight: FontWeight.bold);
+    return const TextStyle(fontSize: 21, fontWeight: FontWeight.bold);
   }
 
   @override
   Widget build(BuildContext context) {
+    final selectedText = selectedCar == null
+        ? 'Seçili araç yok'
+        : '${selectedCar!.template.brand} ${selectedCar!.template.model} seçili';
+
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark(useMaterial3: true),
@@ -665,7 +683,7 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
                       const Text(
                         'HASAN MOTORS',
                         style: TextStyle(
-                          fontSize: 28,
+                          fontSize: 27,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -673,6 +691,7 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
                         'Gün $day • ${money(balance)} • XP $xp • İtibar $reputation',
                       ),
                       Text('Piyasa: $marketMood'),
+                      Text(selectedText),
                     ],
                   ),
                 ),
@@ -686,16 +705,20 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
                       label: 'Garaj',
                     ),
                     NavigationDestination(
-                      icon: Icon(Icons.computer),
-                      label: 'PC',
-                    ),
-                    NavigationDestination(
                       icon: Icon(Icons.handshake),
                       label: 'Pazar',
                     ),
                     NavigationDestination(
+                      icon: Icon(Icons.sell),
+                      label: 'Satış',
+                    ),
+                    NavigationDestination(
                       icon: Icon(Icons.build),
                       label: 'Tamir',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.computer),
+                      label: 'PC',
                     ),
                     NavigationDestination(
                       icon: Icon(Icons.warehouse),
@@ -718,9 +741,10 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
   List<Widget> pages() {
     return [
       garagePage(),
-      pcPage(),
       marketPage(),
+      salesPage(),
       repairPage(),
+      pcPage(),
       scrapPage(),
       abandonedPage(),
     ];
@@ -730,7 +754,7 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
     if (garage.isEmpty) {
       return const Center(
         child: Text(
-          'Garaj boş. Araç pazarına veya terk edilmişlere bak.',
+          'Garaj boş. Pazardan teklif ver veya terk edilmiş araç al.',
           textAlign: TextAlign.center,
         ),
       );
@@ -738,6 +762,7 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
 
     return ListView(
       children: garage.map((car) {
+        final isSelected = selectedCar == car;
         return panel(
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -750,17 +775,23 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
               Text(
                 'Puan: ${car.score}/100 • Kâr: ${money(car.profit)} • Risk: %${car.fakeRisk}',
               ),
+              if (isSelected) const Text('✅ Bu araç seçili'),
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
                 children: [
                   ElevatedButton(
-                    onPressed: () => setState(() => selectedCar = car),
+                    onPressed: () {
+                      selectedCar = car;
+                      setState(() {});
+                      saveGame();
+                      msg('Araç seçildi.');
+                    },
                     child: const Text('Seç'),
                   ),
                   ElevatedButton(
-                    onPressed: () => sellWithOffers(car),
-                    child: const Text('Müşteri Teklifi Al'),
+                    onPressed: () => listCar(car),
+                    child: const Text('Satışa Çıkar'),
                   ),
                   ElevatedButton(
                     onPressed: () => showCarReport(car),
@@ -775,111 +806,6 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
     );
   }
 
-  void showCarReport(GameCar car) {
-    showDialog(
-      context: context,
-      builder: (_) {
-        String advice = 'Araç satılabilir durumda.';
-        if (car.motor < 60) advice = 'Motor bakımı yaparsan değer artar.';
-        if (car.body < 55) advice = 'Kaporta kötü, tamirhaneye götür.';
-        if (car.fakeRisk > 30)
-          advice = 'Risk yüksek, ekspertizde yakalanabilir.';
-
-        return AlertDialog(
-          title: Text('${car.template.brand} ${car.template.model}'),
-          content: Text(
-            'Alış: ${money(car.buyPrice)}\n'
-            'Değer: ${money(car.value)}\n'
-            'Kâr: ${money(car.profit)}\n\n'
-            'Motor: ${car.motor}/100\n'
-            'Şanzıman: ${car.gearbox}/100\n'
-            'Kaporta: ${car.body}/100\n'
-            'İç: ${car.interior}/100\n'
-            'Boya: ${car.paint}/100\n\n'
-            'Genel Puan: ${car.score}/100\n'
-            'Risk: %${car.fakeRisk}\n\n'
-            'Yorum: $advice',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Kapat'),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  Widget pcPage() {
-    return ListView(
-      children: [
-        panel(
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Garaj PC', style: titleStyle),
-              const Text('Buradan markete gir, parça al, depoyu kontrol et.'),
-            ],
-          ),
-        ),
-        panel(
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Parça Marketi', style: titleStyle),
-              const Text(
-                'Parça al. Parçalar depoya gider, tamirhanede takılır.',
-              ),
-            ],
-          ),
-        ),
-        ...carDatabase.take(12).map((car) {
-          return panel(
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('${car.brand} ${car.model}', style: titleStyle),
-                Text('${car.category} • ${car.rarity}'),
-                Wrap(
-                  spacing: 6,
-                  children: [
-                    ...['Motor', 'Kaput', 'Farlar', 'Jant', 'Boya'].map((part) {
-                      return ElevatedButton(
-                        onPressed: () => buyPart(car, part, 'Çıkma'),
-                        child: Text('$part Al'),
-                      );
-                    }),
-                  ],
-                ),
-              ],
-            ),
-          );
-        }),
-        panel(
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Depo', style: titleStyle),
-              Text(
-                depot.isEmpty
-                    ? 'Depo boş.'
-                    : 'Depoda ${depot.length} parça var.',
-              ),
-              ...depot
-                  .take(20)
-                  .map(
-                    (p) => Text(
-                      '${p.carModel} ${p.name} • ${p.quality} • ${money(p.price)}',
-                    ),
-                  ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
   Widget marketPage() {
     return ListView(
       children: [
@@ -889,7 +815,7 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
             children: [
               Text('Araç Pazarı', style: titleStyle),
               const Text(
-                'Satın alma yok. Teklif ver, satıcı kabul ederse araç garaja gelir.',
+                'Satın al yok. Teklif ver, satıcı kabul ederse araç garaja gelir.',
               ),
             ],
           ),
@@ -914,19 +840,19 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
                   children: [
                     ElevatedButton(
                       onPressed: () => makeOffer(listing, 0.7),
-                      child: const Text('%70 Teklif'),
+                      child: const Text('%70'),
                     ),
                     ElevatedButton(
                       onPressed: () => makeOffer(listing, 0.8),
-                      child: const Text('%80 Teklif'),
+                      child: const Text('%80'),
                     ),
                     ElevatedButton(
                       onPressed: () => makeOffer(listing, 0.9),
-                      child: const Text('%90 Teklif'),
+                      child: const Text('%90'),
                     ),
                     ElevatedButton(
                       onPressed: () => makeOffer(listing, 1.0),
-                      child: const Text('%100 Teklif'),
+                      child: const Text('%100'),
                     ),
                   ],
                 ),
@@ -938,13 +864,54 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
     );
   }
 
+  Widget salesPage() {
+    if (listedCars.isEmpty) {
+      return const Center(
+        child: Text('Satışta araç yok. Garajdan Satışa Çıkar butonuna bas.'),
+      );
+    }
+
+    return ListView(
+      children: listedCars.map((car) {
+        final offers = createOffers(car);
+
+        return panel(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '${car.template.brand} ${car.template.model}',
+                style: titleStyle,
+              ),
+              Text('İlan değeri: ${money(car.value)} • Risk: %${car.fakeRisk}'),
+              const SizedBox(height: 8),
+              ...offers.map((offer) {
+                return ListTile(
+                  title: Text('${offer.name} (${offer.type})'),
+                  subtitle: Text('Teklif: ${money(offer.amount)}'),
+                  trailing: ElevatedButton(
+                    onPressed: () => acceptSale(car, offer.amount),
+                    child: const Text('Sat'),
+                  ),
+                );
+              }),
+              ElevatedButton(
+                onPressed: () => unlistCar(car),
+                child: const Text('İlandan Kaldır'),
+              ),
+            ],
+          ),
+        );
+      }).toList(),
+    );
+  }
+
   Widget repairPage() {
     if (selectedCar == null) {
-      return const Center(child: Text('Önce garajdan bir araç seç.'));
+      return const Center(child: Text('Tamir için garajdan araç seç.'));
     }
 
     final car = selectedCar!;
-
     final availableParts = depot
         .where((p) => p.carModel == car.template.model)
         .toList();
@@ -1020,24 +987,87 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
     );
   }
 
+  Widget pcPage() {
+    return ListView(
+      children: [
+        panel(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Garaj PC / Market', style: titleStyle),
+              const Text(
+                'Parça al. Parçalar depoya gider, tamirhanede takılır.',
+              ),
+            ],
+          ),
+        ),
+        ...carDatabase.take(12).map((car) {
+          return panel(
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('${car.brand} ${car.model}', style: titleStyle),
+                Text('${car.category} • ${car.rarity}'),
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    ElevatedButton(
+                      onPressed: () => buyPart(car, 'Motor', 'Çıkma'),
+                      child: const Text('Motor'),
+                    ),
+                    ElevatedButton(
+                      onPressed: () => buyPart(car, 'Kaput', 'Çıkma'),
+                      child: const Text('Kaput'),
+                    ),
+                    ElevatedButton(
+                      onPressed: () => buyPart(car, 'Farlar', 'Çıkma'),
+                      child: const Text('Far'),
+                    ),
+                    ElevatedButton(
+                      onPressed: () => buyPart(car, 'Jant', 'Çıkma'),
+                      child: const Text('Jant'),
+                    ),
+                    ElevatedButton(
+                      onPressed: () => buyPart(car, 'Boya', 'Çıkma'),
+                      child: const Text('Boya'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        }),
+        panel(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Depo', style: titleStyle),
+              Text(
+                depot.isEmpty
+                    ? 'Depo boş.'
+                    : 'Depoda ${depot.length} parça var.',
+              ),
+              ...depot
+                  .take(30)
+                  .map(
+                    (p) => Text(
+                      '${p.carModel} ${p.name} • ${p.quality} • ${money(p.price)}',
+                    ),
+                  ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget scrapPage() {
     if (scrapProject == null) {
       return ListView(
         children: [
-          panel(
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Hurdalık', style: titleStyle),
-                const Text(
-                  'İskelet al, parçaları seç, sepeti onayla, tamamlanınca garaja al.',
-                ),
-              ],
-            ),
-          ),
+          panel(Text('Hurdalık', style: titleStyle)),
           ...carDatabase.take(14).map((car) {
             final price = (car.basePrice * 0.16).toInt();
-
             return panel(
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1136,17 +1166,7 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
   Widget abandonedPage() {
     return ListView(
       children: [
-        panel(
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Terk Edilmişler', style: titleStyle),
-              const Text(
-                'Yüksek KM, bozuk motor, kötü kaporta. Ucuz al, tamir edip sat.',
-              ),
-            ],
-          ),
-        ),
+        panel(Text('Terk Edilmişler', style: titleStyle)),
         ...abandonedCars.map((car) {
           return panel(
             Column(
@@ -1191,6 +1211,42 @@ class _GarajKraliAppState extends State<GarajKraliApp> {
           ),
         ),
       ],
+    );
+  }
+
+  void showCarReport(GameCar car) {
+    showDialog(
+      context: context,
+      builder: (_) {
+        String advice = 'Araç satılabilir durumda.';
+        if (car.motor < 60) advice = 'Motor bakımı yaparsan değer artar.';
+        if (car.body < 55) advice = 'Kaporta kötü, tamirhaneye götür.';
+        if (car.fakeRisk > 30)
+          advice = 'Risk yüksek, ekspertizde yakalanabilir.';
+
+        return AlertDialog(
+          title: Text('${car.template.brand} ${car.template.model}'),
+          content: Text(
+            'Alış: ${money(car.buyPrice)}\n'
+            'Değer: ${money(car.value)}\n'
+            'Kâr: ${money(car.profit)}\n\n'
+            'Motor: ${car.motor}/100\n'
+            'Şanzıman: ${car.gearbox}/100\n'
+            'Kaporta: ${car.body}/100\n'
+            'İç: ${car.interior}/100\n'
+            'Boya: ${car.paint}/100\n\n'
+            'Genel Puan: ${car.score}/100\n'
+            'Risk: %${car.fakeRisk}\n\n'
+            'Yorum: $advice',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Kapat'),
+            ),
+          ],
+        );
+      },
     );
   }
 }
